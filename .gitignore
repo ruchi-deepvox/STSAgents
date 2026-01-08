@@ -54,3 +54,9 @@ Dockerfile
 *.onnx
 *.bin
 
+# Logs and PIDs
+logs/
+*.log
+.agent.pid
+.api.pid
+
