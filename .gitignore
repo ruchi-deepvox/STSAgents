@@ -60,3 +60,6 @@ logs/
 .agent.pid
 .api.pid
 
+# Appointment data
+appointments.json
+

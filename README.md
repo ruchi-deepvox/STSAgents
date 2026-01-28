@@ -82,7 +82,46 @@ API Endpoints:
 - `GET /calls` - List active calls
 - `GET /call/{room_name}` - Get call info
 - `DELETE /call/{room_name}` - End a call
+- `GET /pricing` - Get OpenAI Realtime API pricing (supports `?currency=INR` for Indian Rupees)
+- `POST /calculate-cost` - Calculate estimated cost for a call
 - `GET /docs` - Interactive API documentation
+
+## Pricing & Cost Estimation
+
+### Get Pricing Information
+
+```bash
+# Get pricing in USD
+curl http://localhost:8000/pricing
+
+# Get pricing in INR
+curl http://localhost:8000/pricing?currency=INR
+```
+
+### Calculate Call Cost
+
+```bash
+# Calculate cost for a 5-minute call using gpt-4o-mini-realtime-preview
+curl -X POST http://localhost:8000/calculate-cost \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "gpt-4o-mini-realtime-preview",
+    "duration_minutes": 5,
+    "currency": "INR"
+  }'
+```
+
+### Current Pricing (Approximate)
+
+**gpt-4o-mini-realtime-preview:**
+- ~$0.30 USD per minute (~₹25 INR per minute)
+- Lower cost, suitable for most use cases
+
+**gpt-4o-realtime-preview:**
+- ~$1.20 USD per minute (~₹100 INR per minute)
+- Higher quality with better capabilities
+
+*Note: Prices are approximate and may vary. Check https://openai.com/pricing for latest official pricing.*
 
 ### Option 2: Using the CLI
 
