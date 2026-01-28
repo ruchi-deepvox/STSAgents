@@ -20,7 +20,7 @@ Speak naturally with Indian speech patterns and intonation.
 Keep responses brief and helpful."""
 
 # Default OpenAI configuration
-DEFAULT_VOICE = "alloy"
+DEFAULT_VOICE = "echo"  # Male voice (changed from "alloy" which is neutral/unisex)
 DEFAULT_MODEL = "gpt-4o-mini-realtime-preview"
 
 # Your Twilio phone number for outbound calls
@@ -461,6 +461,41 @@ async def my_agent(ctx: agents.JobContext):
                 print(f"📢 ✅ Using custom voice from metadata: '{voice}'")
             else:
                 print(f"📢 Using default voice: '{voice}'")
+            
+            # Validate voice is a string and not empty
+            if not isinstance(voice, str) or not voice.strip():
+                print(f"⚠️ WARNING: Invalid voice value '{voice}', using default '{DEFAULT_VOICE}'")
+                voice = DEFAULT_VOICE
+            
+            # Normalize voice to lowercase for consistency
+            voice = voice.strip().lower()
+            
+            # List of ACTUALLY valid Realtime API voices (as per OpenAI API)
+            valid_voices = [
+                "alloy", "ash", "ballad", "coral", "echo", "sage", "shimmer", "verse", 
+                "marin", "cedar"
+            ]
+            
+            # Voice mapping for invalid voices (e.g., onyx/nova/fable -> valid male voices)
+            voice_mapping = {
+                "onyx": "echo",      # onyx -> echo (male voice)
+                "nova": "shimmer",   # nova -> shimmer (female voice)
+                "fable": "ballad",   # fable -> ballad (male voice)
+            }
+            
+            # Check if voice needs mapping
+            if voice in voice_mapping:
+                mapped_voice = voice_mapping[voice]
+                print(f"⚠️ WARNING: Voice '{voice}' is not supported by Realtime API")
+                print(f"   Mapping '{voice}' -> '{mapped_voice}' (valid male voice)")
+                voice = mapped_voice
+            elif voice not in valid_voices:
+                print(f"⚠️ WARNING: Voice '{voice}' is not valid for Realtime API")
+                print(f"   Valid voices: {', '.join(valid_voices)}")
+                print(f"   Falling back to default voice '{DEFAULT_VOICE}'")
+                voice = DEFAULT_VOICE
+            else:
+                print(f"✅ Voice '{voice}' is valid for Realtime API")
             if model != DEFAULT_MODEL:
                 print(f"📢 ✅ Using custom model from metadata: '{model}'")
             else:
@@ -516,27 +551,96 @@ For appointment scheduling:
 
     # Low latency realtime model config with TTS for greeting
     # Use dynamic voice and model from metadata
+    print(f"🔍 VOICE DEBUG: Creating RealtimeModel with voice='{voice}', model='{model}'")
+    print(f"🔍 VOICE DEBUG: Creating TTS with voice='{voice}'")
+    
+    realtime_model = openai.realtime.RealtimeModel(
+        model=model,
+        voice=voice,
+        temperature=0.5,
+        turn_detection={
+            "type": "server_vad",
+            "threshold": 0.5,
+            "prefix_padding_ms": 200,
+            "silence_duration_ms": 200,
+        },
+    )
+    
+    # Verify the voice is set correctly in RealtimeModel's default options
+    if hasattr(realtime_model, '_default_opts') and hasattr(realtime_model._default_opts, 'voice'):
+        actual_voice = realtime_model._default_opts.voice
+        print(f"🔍 VOICE DEBUG: RealtimeModel._default_opts.voice = '{actual_voice}'")
+        if actual_voice != voice:
+            print(f"⚠️ WARNING: Voice mismatch! Expected '{voice}', but RealtimeModel has '{actual_voice}'")
+    else:
+        print(f"⚠️ VOICE DEBUG: Could not verify RealtimeModel voice setting")
+    
+    tts_model = openai.TTS(voice=voice)
+    
+    print(f"🔍 VOICE DEBUG: TTS model created with voice: {tts_model.voice if hasattr(tts_model, 'voice') else 'N/A'}")
+    
     session = AgentSession(
-        llm=openai.realtime.RealtimeModel(
-            model=model,
-            voice=voice,
-            temperature=0.5,
-            turn_detection={
-                "type": "server_vad",
-                "threshold": 0.5,
-                "prefix_padding_ms": 200,
-                "silence_duration_ms": 200,
-            },
-        ),
-        tts=openai.TTS(voice=voice),  # TTS for greeting - use same voice
+        llm=realtime_model,
+        tts=tts_model,
     )
 
     # Start session normally
     print(f"🎤 Agent will greet with: {greeting}")
+    print(f"🔍 VOICE DEBUG: Session created with voice='{voice}' for both LLM and TTS")
     await session.start(
         room=ctx.room,
         agent=GreetingAssistant(greeting, instructions),
     )
+    
+    # CRITICAL: Explicitly update the Realtime session voice IMMEDIATELY after start
+    # This ensures the voice is set before any responses are generated
+    try:
+        # Access the RealtimeModel's sessions directly - they should exist immediately after start
+        if hasattr(realtime_model, 'sessions') and realtime_model.sessions:
+            rt_session = realtime_model.sessions[0]
+            
+            # Check current voice setting before update
+            if hasattr(rt_session, '_opts') and hasattr(rt_session._opts, 'voice'):
+                current_voice = rt_session._opts.voice
+                print(f"🔍 VOICE DEBUG: Current session voice BEFORE update: '{current_voice}'")
+                if current_voice != voice:
+                    print(f"⚠️ VOICE MISMATCH: Session has '{current_voice}' but should be '{voice}'")
+            
+            if hasattr(rt_session, 'session_update'):
+                print(f"🔍 VOICE DEBUG: IMMEDIATELY updating RealtimeSession voice to '{voice}'")
+                rt_session.session_update(voice=voice)
+                
+                # Verify the update worked
+                if hasattr(rt_session, '_opts') and hasattr(rt_session._opts, 'voice'):
+                    updated_voice = rt_session._opts.voice
+                    print(f"🔍 VOICE DEBUG: Session voice AFTER update: '{updated_voice}'")
+                    if updated_voice == voice:
+                        print(f"🔍 VOICE DEBUG: ✅ Voice successfully updated to '{voice}'")
+                    else:
+                        print(f"⚠️ VOICE DEBUG: ❌ Voice update failed! Still '{updated_voice}' instead of '{voice}'")
+                else:
+                    print(f"🔍 VOICE DEBUG: ✅ Voice update call completed")
+            else:
+                print(f"⚠️ VOICE DEBUG: RealtimeSession found but no session_update method")
+        else:
+            print(f"⚠️ VOICE DEBUG: No active sessions found - trying again after brief delay...")
+            # Brief delay and retry
+            await asyncio.sleep(0.2)
+            if hasattr(realtime_model, 'sessions') and realtime_model.sessions:
+                rt_session = realtime_model.sessions[0]
+                if hasattr(rt_session, 'session_update'):
+                    print(f"🔍 VOICE DEBUG: Updating RealtimeSession voice to '{voice}' (retry)")
+                    rt_session.session_update(voice=voice)
+                    print(f"🔍 VOICE DEBUG: ✅ Voice update completed")
+                else:
+                    print(f"⚠️ VOICE DEBUG: Still no session_update method available")
+            else:
+                print(f"⚠️ VOICE DEBUG: Still no sessions found - voice may default to '{DEFAULT_VOICE}'")
+    except Exception as e:
+        print(f"⚠️ VOICE DEBUG: Failed to update session voice explicitly: {e}")
+        import traceback
+        traceback.print_exc()
+        print(f"⚠️ WARNING: Voice may default to '{DEFAULT_VOICE}' instead of '{voice}'")
     
     # Wait for participant to connect
     if not ctx.room.remote_participants:

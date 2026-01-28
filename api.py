@@ -81,7 +81,7 @@ class CallRequest(BaseModel):
     greeting: Optional[str] = "Hello! How can I help you today?"
     instructions: Optional[str] = None  # Agent instructions - if not provided, uses default
     openai_api_key: Optional[str] = None  # OpenAI API key - if not provided, uses env variable
-    voice: Optional[str] = "alloy"  # Voice for TTS and Realtime model
+    voice: Optional[str] = "echo"  # Voice for TTS and Realtime model (male voice)
     model: Optional[str] = "gpt-4o-mini-realtime-preview"  # OpenAI Realtime model
 
 
